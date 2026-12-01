@@ -1,71 +1,62 @@
 # Matrix Operations from Scratch (No NumPy) + Validation Against NumPy/SciPy
 
-Pure Python implementations of four core matrix operations — no NumPy used in the actual calculations. Each one is validated against NumPy/SciPy using floating-point tolerance comparisons, not exact equality, since determinant and LU involve division and exact equality against a floating-point reference isn't reliable.
+Pure Python implementations of core numerical linear algebra operations — no NumPy or SciPy used inside the math functions themselves. Every implementation is validated against NumPy/SciPy using floating-point tolerance checks (`numpy.allclose` / `math.isclose`).
 
 ## Operations
 
-**Matrix Multiplication (`matmul`)**
-Multiplies two compatible matrices via the standard row-by-column dot product:
+**Matrix Multiplication (`matmul`) & Transpose (`transpose_matrix`)**
+Standard row-by-column dot product ($C_{ij} = \sum_k A_{ik} B_{kj}$) and transpose ($(A^T)_{ij} = A_{ji}$) with explicit checks for empty, ragged, or incompatible dimensions.
 
-C_ij = Σ_k A_ik · B_kj
+**Determinant: Cofactor (`deter`) vs. PLU (`det_lu`)**
+- `deter(A)`: Recursive cofactor expansion along row 0 in $O(n!)$ time (good for understanding and small matrices).
+- `det_lu(A)`: Computes $\det(A) = (-1)^{\text{swaps}} \prod_{i=1}^n U_{ii}$ via partial-pivoted PLU in $O(n^3)$ time, matching how real numerical libraries compute determinants.
 
-Checks dimensions first and raises `ValueError` on empty, ragged, or incompatible inputs.
+**LU (`lu_decomposition`) & Partial-Pivoted PLU (`plu_decomposition`)**
+- `lu_decomposition(A)`: Doolittle's method ($A = LU$, unit diagonal on $L$) with no pivoting. Raises `ValueError` on a zero pivot.
+- `plu_decomposition(A)`: Factors $PA = LU$ with partial row pivoting in $O(n^3)$ time. Swapping the largest-magnitude pivot prevents catastrophic cancellation on ill-conditioned or near-zero-pivot inputs (verified in the test block on $\begin{bmatrix} 10^{-12} & 1 \\ 1 & 1 \end{bmatrix}$, where naive LU drifts while PLU stays at machine precision).
 
-**Transpose (`transpose_matrix`)**
-Flips rows into columns:
+**Cholesky Decomposition (`cholesky_decomposition`) & SPD Solver (`solve_cholesky`)**
+Factors any symmetric positive-definite matrix $A = L L^T$ in $O(\frac{1}{3}n^3)$ operations — half the cost of LU due to symmetry. Validates symmetry and strict positive pivots ($\sqrt{\cdot} > 0$), and solves $L L^T \mathbf{x} = \mathbf{b}$ via forward and backward substitution without explicit matrix inversion.
 
-(A^T)_ij = A_ji
-
-**Determinant (`deter`)**
-Recursive cofactor expansion along the first row. The determinant is a scalar that tells you things like whether a matrix is invertible — zero means singular.
-
-This runs in O(n!) time. It's the standard from-scratch approach for learning purposes, not what NumPy/SciPy actually do internally (they use LU factorization, O(n^3)). Fine for small matrices, gets slow fast past 8x8 or so.
-
-**LU Decomposition (`lu_decomposition`)**
-Factors a square matrix into A = LU, where L is lower triangular with a unit diagonal and U is upper triangular. Uses Doolittle's method, **no partial pivoting**.
-
-That last part matters: without pivoting, this fails outright (raises `ValueError`) on any matrix that produces a zero pivot mid-elimination, and can get numerically shaky on matrices that are solvable but would benefit from row swaps. SciPy's `lu()` pivots by default, so its L/U won't always match this implementation's directly, even when both are correct. The real check is whether `L @ U` reconstructs the original matrix, which is what this project verifies, alongside reporting whether SciPy chose to pivot on the same input so the difference is visible instead of hidden.
-
-**Validation**
-Every function gets run against its NumPy/SciPy counterpart and compared with `numpy.allclose` / `math.isclose` rather than `==`, because floating-point results can differ in the last couple of decimal places even when both sides are right.
+**Linear Solver (`solve_plu`), Inverse (`inverse_plu`), and Condition Number (`condition_number_inf`)**
+Solves $A\mathbf{x} = \mathbf{b}$ via forward/backward substitution, computes $A^{-1}$ column-by-column, and reports the infinity-norm condition number $\kappa_\infty(A) = \|A\|_\infty \|A^{-1}\|_\infty$ to diagnose numerical sensitivity.
 
 ## Requirements
-
 - Python 3.8+
-- NumPy and SciPy — only needed for the validation block, the operations themselves have zero dependencies
+- NumPy and SciPy (only required for the validation block in `__main__`; all core functions have zero external dependencies)
 
-```
+```bash
 pip install numpy scipy
 ```
 
 ## Usage
 
 ```python
-from matrix_ops import matmul, transpose_matrix, deter, lu_decomposition
+from matrix_ops import (
+    matmul,
+    transpose_matrix,
+    deter,
+    det_lu,
+    lu_decomposition,
+    plu_decomposition,
+    cholesky_decomposition,
+    solve_plu,
+    solve_cholesky,
+    condition_number_inf,
+)
 
-A = [[1, 2], [3, 4]]
-B = [[5, 6], [7, 8]]
+C = [[2, 1, 1], [4, -6, 0], [-2, 7, 2]]
+SPD = [[4.0, 12.0, -16.0], [12.0, 37.0, -43.0], [-16.0, -43.0, 98.0]]
 
-print(matmul(A, B))
-print(transpose_matrix(A))
-print(deter([[2, 1, 1], [4, -6, 0], [-2, 7, 2]]))
-
-L, U = lu_decomposition([[2, 1, 1], [4, -6, 0], [-2, 7, 2]])
+L_chol = cholesky_decomposition(SPD)
+x = solve_plu(C, [5.0, -2.0, 9.0])
+kappa = condition_number_inf(C)
 ```
 
-Or just run the file to see all four validated against NumPy/SciPy directly:
-```
+Run the full validation suite against NumPy and SciPy:
+```bash
 python matrix_ops.py
 ```
 
-There's also a `read_matrix()` helper for building a matrix from keyboard input, kept separate from the actual math so the module stays importable and testable without blocking on stdin every time it's loaded.
-
-## Known Limitations
-
-- Determinant: O(n!), impractical past small matrices
-- LU decomposition: no partial pivoting, fails on zero pivots, can be unstable on ill-conditioned inputs
-- Determinant and LU only support square matrices, by definition
-
 ## Author
-
 Yashraj Sunil Patil
